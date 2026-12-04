@@ -1,0 +1,42 @@
+%% 7. Deployment: images, charts and the systems DataBench benchmarks, on one Kubernetes cluster
+flowchart TB
+    subgraph build["Build (developer / CI)"]
+        mvn["mvn install<br/>core, adapters, cli, operator, CRD"]
+        img_w["databench-worker image<br/>(cli + adapters)"]
+        img_o["databench-operator image"]
+        img_d["databench-dashboard image"]
+        mvn --> img_w & img_o
+    end
+    reg[("Container registry")]
+    img_w & img_o & img_d --> reg
+
+    subgraph cluster["Kubernetes cluster"]
+        subgraph dbns["namespace: databench"]
+            op["Deployment databench-operator<br/>+ CRD Benchmark, RBAC, Lease"]
+            dash["Deployment databench-dashboard<br/>+ Service, Ingress"]
+            runs["Jobs per Benchmark<br/>validate, prepare, workers, finalize"]
+        end
+        subgraph kns["namespace: kafka"]
+            strimzi["Strimzi operator<br/>+ Kafka cluster"]
+        end
+        subgraph fns["namespace: flink / spark"]
+            flinkop["Flink operator<br/>FlinkDeployments"]
+            sparkop["Spark operator<br/>SparkApplications"]
+        end
+        subgraph lns["namespace: labukdb"]
+            labuk["LabukDB Flight server"]
+        end
+        subgraph mns["namespace: minio"]
+            minio[("MinIO<br/>bench-data, bench-results, lakehouse")]
+        end
+    end
+
+    helm["helm: databench-operator, databench-dashboard"] --> op & dash
+    reg -.-> op & dash & runs
+    op --> runs
+    runs -->|"load"| strimzi & labuk & minio
+    runs -->|"start / observe"| flinkop & sparkop
+    runs -->|"results"| minio
+    dash --> minio
+    flinkop & sparkop -->|"jobs read Kafka, write Iceberg"| minio
+    labuk --> minio

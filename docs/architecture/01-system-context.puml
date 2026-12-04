@@ -1,0 +1,67 @@
+@startuml 01-system-context
+!include _theme.iuml
+title Labuk DataBench - system context
+left to right direction
+
+actor "Data / platform engineer" as eng
+actor "CI pipeline\nregression benchmarks" as ci
+
+node "Ways in" <<local>> {
+  component "databench CLI\nvalidate | run | submit | compare" as cli <<code>>
+  component "Dashboard\nworkloads, runs, live view,\ncompare, sweeps" as ui <<ctrl>>
+}
+
+cloud "Kubernetes cluster" {
+  package "namespace: databench" <<ns>> {
+    component "databench-operator\nBenchmark resource" as op <<ctrl>>
+    component "prepare job\ndatasets, topics, tables" as prep <<run>>
+    component "workers x N\nengine + adapters\nlive metrics" as workers <<run>>
+    component "finalize job\nsummary, SLAs" as fin <<run>>
+  }
+  package "Systems under test" <<sut>> {
+    database "Kafka\n(Strimzi)" as kafka <<sut>>
+    component "Flink / Spark jobs\n(their own operators)" as jobs <<sut>>
+    component "Arrow Flight servers\ne.g. LabukDB" as flight <<sut>>
+    component "LLM inference,\nvector databases (phase 6)" as ai <<sut>>
+  }
+  database "MinIO / S3\ndatasets, Iceberg tables, results" as minio <<store>>
+  component "Prometheus / Grafana\n(optional)" as prom <<obs>>
+}
+component "Any SQL engine\nLabukDB, DuckDB, Spark ...\nqueries over results" as qe <<lib>>
+
+eng -[#2F6FD6]-> ui
+eng -[#2F6FD6]-> cli
+ci -[#2F6FD6]-> cli
+ui -[#2F6FD6]-> op : create / list / delete
+cli -[#2F6FD6]-> op : Benchmark resource
+cli -[#2F6FD6,dashed]-> workers : local mode: processes
+op -[#2F6FD6]-> prep : creates Jobs
+op -[#2F6FD6]-> workers
+op -[#2F6FD6]-> fin
+prep -[#B59F3B]-> minio : generate datasets
+prep -[#B59F3B]-> kafka : create topics
+workers -[#C0392B,bold]-> kafka : produce / consume
+workers -[#C0392B,bold]-> jobs : start / observe jobs
+workers -[#C0392B,bold]-> flight : queries, DoGet / DoPut
+workers -[#C0392B,bold]-> minio : PUT / GET / LIST
+workers -[#C0392B,bold]-> ai : inference, search
+jobs -[#5B6B7F]-> kafka : read
+jobs -[#5B6B7F]-> minio : write Iceberg
+flight -[#5B6B7F]-> minio : read tables
+workers -[#D98E04]-> minio : metrics per interval (Parquet)
+fin -[#D98E04]-> minio : summary
+ui -[#17A2B8,dashed]-> workers : live metrics
+ui -[#D98E04]-> minio : results, comparisons
+prom -[#17A2B8,dashed]-> workers : scrape
+fin -[#17A2B8,dashed]-> prom : pull system-under-test\nmetrics (phase 3)
+qe -[#D98E04,dashed]-> minio : SQL
+
+legend right
+  <b>Colour key</b>
+  |<#E3EEFF> control plane |<#2F6FD6><color:#FFFFFF> control </color>|
+  |<#E3F6E8> benchmark jobs |<#C0392B><color:#FFFFFF> load </color>|
+  |<#FDE7E7> systems under test |<#D98E04><color:#FFFFFF> results </color>|
+  |<#FFF3D9> storage |<#17A2B8><color:#FFFFFF> live metrics </color>|
+  |<#EFE8FB> tools |<#B59F3B><color:#FFFFFF> preparation </color>|
+endlegend
+@enduml

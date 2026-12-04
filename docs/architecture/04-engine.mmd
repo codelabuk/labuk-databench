@@ -1,0 +1,46 @@
+%% 4. Inside one worker: from the workload to measured operations
+flowchart LR
+    subgraph input["Workload (frozen copy)"]
+        wl["workload.yaml<br/>target, operations + weights,<br/>load, phases, SLAs"]
+        share["this worker's share<br/>index i of N"]
+    end
+
+    subgraph engine["Engine"]
+        sched["Scheduler<br/>open loop: intended start times at the rate<br/>closed loop: C clients"]
+        mix["Operation mix<br/>weighted choice"]
+        vt["Virtual threads<br/>one per in-flight operation"]
+    end
+
+    subgraph adapter["Adapter (e.g. Kafka, Flight, S3)"]
+        prep["prepare(spec)"]
+        exec["execute(ctx)<br/>-> ok, rows, bytes, messages, tokens"]
+        marks["ctx.mark(first batch / first token)"]
+        gauges["GaugeSource<br/>lag, queue depth"]
+    end
+
+    subgraph rec["Recorder"]
+        lat["latency = end - intended start<br/>(coordinated omission handled)"]
+        hist["HdrHistogram per operation<br/>+ per mark"]
+        cnt["counters: ops, errors,<br/>rows, bytes, messages, tokens"]
+        roll["interval roller (1 s)"]
+        self["self-monitor<br/>CPU, GC, backlog -> saturation flag"]
+    end
+
+    out_p[("metrics/worker-i.parquet<br/>gauges/worker-i.parquet")]
+    out_live["live metrics endpoint<br/>dashboard, Prometheus"]
+    sut[("System under test")]
+
+    wl & share --> sched
+    sched --> mix --> vt
+    wl --> prep
+    vt --> exec
+    exec --> sut
+    exec --> marks
+    exec --> lat --> hist
+    exec --> cnt
+    marks --> hist
+    gauges --> roll
+    hist & cnt --> roll
+    self --> roll
+    roll --> out_p
+    roll --> out_live

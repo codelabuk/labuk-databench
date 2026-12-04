@@ -1,0 +1,43 @@
+%% 3. Lifecycle of one benchmark run
+sequenceDiagram
+    autonumber
+    actor E as Engineer
+    participant UI as Dashboard / CLI
+    participant K as Kubernetes API
+    participant O as databench-operator
+    participant P as prepare job
+    participant W as workers (x N)
+    participant S as Systems under test
+    participant M as MinIO / S3
+    participant F as finalize job
+
+    E->>UI: start workload (parameters, workers, sweep)
+    UI->>K: create Benchmark
+    O->>K: reconcile
+    O->>K: Job "validate" (workload + per-worker split)
+    O->>K: Job "prepare"
+    P->>M: generate dataset (if not there yet, seeded)
+    P->>S: create topics / tables, warm caches
+    O->>K: Indexed Job "workers" (START_AT = now + delay)
+    W->>M: read frozen workload, dataset description
+    W->>W: wait for START_AT
+    rect rgba(46,139,87,0.08)
+    Note over W,S: warm-up (excluded from results)
+    W->>S: operations at the planned rate / concurrency
+    end
+    rect rgba(47,111,214,0.08)
+    Note over W,S: steady state
+    loop every interval (1 s)
+        W->>S: operations (latency from the intended start time)
+        W->>W: histograms + counters + gauges per operation
+    end
+    W->>M: metrics/worker-i.parquet, gauges/worker-i.parquet (flushed in batches)
+    UI->>W: live metrics (every few seconds)
+    end
+    O->>K: Job "finalize" (all workers done)
+    F->>M: read all intervals, add histograms
+    F->>M: summary.json + SLA verdict
+    F-->>O: result
+    O->>K: status Completed, Passed / SLAFailed
+    UI->>M: results, compare with earlier runs
+    UI-->>E: curves, percentiles, regressions

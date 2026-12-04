@@ -1,0 +1,40 @@
+@startuml 06-results
+!include _theme.iuml
+title Labuk DataBench - results: one folder per run, queryable data
+left to right direction
+
+component "workers" as workers <<run>>
+component "finalize job" as fin <<run>>
+
+database "s3://bench-results/runs/RUN-ID/" as run <<store>> {
+  file "run.json\nworkload, resolved config, dataset,\nversions, cluster, workers, status" as meta <<store>>
+  file "workload/\nexact files used" as frozen <<input>>
+  file "metrics/worker-i.parquet\nrun, worker, ts, operation, ops, errors,\nrows, bytes, messages, tokens,\nlatency histogram, p50/p95/p99/max" as metrics <<store>>
+  file "gauges/worker-i.parquet\nrun, worker, ts, name, value" as gauges <<store>>
+  file "summary.json\ntotals, percentiles, SLA verdict" as summary <<store>>
+}
+
+package "Using the results" <<ns>> {
+  component "Dashboard\nrun detail, compare, sweeps" as dash <<ctrl>>
+  component "SQL over all runs\nLabukDB, DuckDB, Spark" as sql <<lib>>
+}
+
+workers -[#D98E04,bold]-> metrics : every interval
+workers -[#D98E04]-> gauges
+metrics -[#D98E04]-> fin
+fin -[#D98E04,bold]-> summary : add histograms (exact)
+summary -[#2F6FD6]-> dash
+meta -[#2F6FD6]-> dash
+metrics -[#2F6FD6]-> dash
+metrics -[#6B4FBB]-> sql
+gauges -[#6B4FBB]-> sql
+meta -[#6B4FBB]-> sql
+sql -[#6B4FBB]-> dash : regressions, curves,\nthroughput vs concurrency
+
+legend right
+  <b>Why Parquet + histograms</b>
+  HdrHistograms add exactly: workers and intervals
+  merge without a log-merge step, and any window
+  or group has exact percentiles.
+endlegend
+@enduml

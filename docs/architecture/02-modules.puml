@@ -1,0 +1,66 @@
+@startuml 02-modules
+!include _theme.iuml
+title Labuk DataBench - modules and dependencies
+
+package "databench-core - Java 21" as core <<code>> {
+  component "workload\nYAML loader, placeholders,\nvalidation, per-worker split" as c_workload <<input>>
+  component "engine\nopen / closed loop scheduler,\nphases, virtual threads" as c_engine <<code>>
+  component "metrics\nHdrHistogram recorder,\ncounters, gauges, self-monitor" as c_metrics <<obs>>
+  component "results\nParquet writer, run.json,\nmerge + summary, SLAs" as c_results <<store>>
+  interface "spi\nAdapter, Operation,\nGaugeSource, Result" as c_spi <<code>>
+}
+
+component "databench-datagen - Scala 3\nseeded generators -> Parquet / Iceberg / Delta" as datagen <<input>>
+
+package "adapters, one module each - Java 21" as adapters <<sut>> {
+  component "adapter-flight\nphase 1" as a_flight <<sut>>
+  component "adapter-kafka\nphase 4" as a_kafka <<sut>>
+  component "adapter-s3\nphase 4" as a_s3 <<sut>>
+  component "adapter-pipeline\nFlink, Spark, freshness probe\nphase 5" as a_pipe <<sut>>
+  component "adapter-llm, adapter-vector\nphase 6" as a_ai <<sut>>
+  component "adapter-jdbc, adapter-grpc\nlater" as a_more <<sut>>
+}
+
+component "databench-cli - Scala 3\nvalidate, run (local), submit,\nstatus, compare" as cli <<code>>
+component "databench-operator - Java 21\nBenchmark CRD, reconciler, Jobs" as operator <<ctrl>>
+component "databench-dashboard\nFastAPI + React" as dash <<ctrl>>
+component "databench-analysis - Scala 3\ncompare, sweeps, regressions" as analysis <<store>>
+artifact "Helm charts\noperator, dashboard" as charts <<build>>
+component "Arrow / Flight, kafka-clients,\nIceberg, Parquet, HdrHistogram,\nJava Operator SDK, fabric8" as libs <<lib>>
+
+c_engine -[#6B4FBB]-> c_workload
+c_engine -[#6B4FBB]-> c_metrics
+c_engine -[#6B4FBB]-> c_spi
+c_results -[#6B4FBB]-> c_metrics
+a_flight ..|> c_spi
+a_kafka ..|> c_spi
+a_s3 ..|> c_spi
+a_pipe ..|> c_spi
+a_ai ..|> c_spi
+a_more ..|> c_spi
+a_pipe -[#6B4FBB]-> a_kafka
+cli -[#6B4FBB,bold]-> core
+cli -[#6B4FBB,bold]-> datagen
+cli -[#6B4FBB,dashed]-> adapters : adapters on the classpath
+operator -[#2F6FD6,dashed]-> cli : pods run the worker image
+analysis -[#6B4FBB]-> c_results
+cli -[#6B4FBB,bold]-> analysis
+dash -[#D98E04,dashed]-> c_results : reads results
+dash -[#2F6FD6,dashed]-> operator : Benchmark resources
+core -[#7F8C8D,bold]-> libs
+adapters -[#7F8C8D,bold]-> libs
+charts -[#5B6B7F,dashed]-> operator
+charts -[#5B6B7F,dashed]-> dash
+
+legend right
+  <b>Colour key</b>
+  |<#EFE8FB> engine / tools |
+  |<#FFFBEA> workloads, datasets |
+  |<#E0F5F7> metrics |
+  |<#FFF3D9> results |
+  |<#FDE7E7> adapters (protocols) |
+  |<#E3EEFF> control plane |
+  |<#F4F6F8> third-party libraries |
+  <b>Bold arrow</b> = Maven module dependency
+endlegend
+@enduml

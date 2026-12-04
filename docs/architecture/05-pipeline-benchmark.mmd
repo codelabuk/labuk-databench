@@ -1,0 +1,32 @@
+%% 5. The flagship: an end-to-end pipeline benchmark (Kafka -> Flink / Spark -> Iceberg on MinIO -> query)
+flowchart LR
+    subgraph db["DataBench workers"]
+        prod["producers<br/>adapter-kafka<br/>N msg/s, message shape"]
+        probe["freshness probe<br/>marker events: id + produced-at"]
+        qc["query clients<br/>adapter-flight (LabukDB)<br/>concurrency C"]
+        col["engine metrics collector<br/>Flink / Spark REST, Kafka lag"]
+    end
+
+    subgraph pipe["Pipeline under test (not built by DataBench)"]
+        topic[("Kafka topic")]
+        job["Flink job (FlinkDeployment)<br/>or Spark Structured Streaming<br/>(SparkApplication)"]
+        ice[("Iceberg table<br/>on MinIO")]
+        qe["Query engine<br/>LabukDB (Flight)<br/>later also Trino"]
+    end
+
+    res[("Results<br/>throughput, latency,<br/>freshness, engine metrics")]
+
+    prod -->|"events"| topic
+    probe -->|"markers"| topic
+    topic --> job
+    job -->|"commits"| ice
+    qe -->|"reads"| ice
+    qc -->|"queries under ingestion"| qe
+    probe -.->|"poll until marker visible"| qe
+    col -.->|"records/s, backpressure,<br/>checkpoints, batch duration"| job
+    col -.->|"consumer lag"| topic
+
+    prod -->|"produce latency, msg/s"| res
+    qc -->|"query latency, rows/s"| res
+    probe -->|"freshness = visible - produced"| res
+    col -->|"per-stage gauges"| res

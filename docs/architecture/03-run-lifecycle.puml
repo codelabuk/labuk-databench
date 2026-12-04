@@ -1,0 +1,68 @@
+@startuml 03-run-lifecycle
+!include _theme.iuml
+title Labuk DataBench - lifecycle of one benchmark run
+autonumber "<b>[00]"
+
+actor Engineer as E
+participant "Dashboard / CLI" as UI #E3EEFF
+box "Kubernetes - namespace databench" #F4F8FF
+  participant "Kubernetes API" as K #E3EEFF
+  participant "databench-operator" as O #E3EEFF
+  participant "prepare job" as P #E3F6E8
+  participant "workers (x N)" as W #E3F6E8
+  participant "finalize job" as F #E3F6E8
+end box
+box "Systems under test" #FFF7F7
+  participant "Kafka / Flight /\nFlink / Spark / ..." as S #FDE7E7
+end box
+box "Storage" #FFFAF0
+  database "MinIO / S3" as M #FFF3D9
+end box
+
+== Start ==
+E -[#2F6FD6]> UI : start workload (parameters, workers, sweep)
+UI -[#2F6FD6]> K : create Benchmark
+O -[#2F6FD6]> K : reconcile
+O -[#2F6FD6]> K : Job "validate" (workload + per-worker split)
+
+== Prepare ==
+O -[#2F6FD6]> K : Job "prepare"
+P -[#B59F3B]> M : generate dataset (if not there yet, seeded)
+P -[#B59F3B]> S : create topics / tables, warm caches
+
+== Run ==
+O -[#2F6FD6]> K : Indexed Job "workers"\n(START_AT = now + delay)
+W -[#B59F3B]> M : read frozen workload, dataset description
+W -> W : wait for START_AT
+group warm-up (excluded from results)
+  W -[#C0392B]> S : operations at the planned rate / concurrency
+end
+group steady state
+  loop every interval (1 s)
+    W -[#C0392B]> S : <color:#C0392B><b>operations</b></color> (latency from the intended start time)
+    W -> W : histograms + counters + gauges per operation
+  end
+  W -[#D98E04]> M : metrics/worker-i.parquet,\ngauges/worker-i.parquet (batched)
+  UI -[#17A2B8]> W : <color:#17A2B8>live metrics</color>
+end
+
+== Finalize ==
+O -[#2F6FD6]> K : Job "finalize" (all workers done)
+F -[#D98E04]> M : read all intervals, add histograms
+F -[#D98E04]> M : summary.json + SLA verdict
+F -[#2F6FD6]-> O : result
+O -[#2F6FD6]> K : status Completed, Passed / SLAFailed
+
+== Analyse ==
+UI -[#D98E04]> M : results, compare with earlier runs
+UI -[#2F6FD6]-> E : curves, percentiles, regressions
+
+legend right
+  <b>Arrows</b>
+  |<#2F6FD6><color:#FFFFFF> control </color>|
+  |<#B59F3B><color:#FFFFFF> preparation </color>|
+  |<#C0392B><color:#FFFFFF> load </color>|
+  |<#D98E04><color:#FFFFFF> results </color>|
+  |<#17A2B8><color:#FFFFFF> live metrics </color>|
+endlegend
+@enduml

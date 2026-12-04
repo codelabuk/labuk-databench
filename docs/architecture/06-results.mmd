@@ -1,0 +1,24 @@
+%% 6. Results: one folder per run, data that any engine can query
+flowchart LR
+    subgraph run["s3://bench-results/runs/RUN-ID/"]
+        meta["run.json<br/>workload, resolved config, dataset,<br/>versions, cluster, workers, status"]
+        frozen["workload/<br/>exact files used"]
+        metrics[("metrics/worker-i.parquet<br/>run, worker, ts, operation, ops, errors,<br/>rows, bytes, messages, tokens,<br/>latency histogram, p50/p95/p99/max")]
+        gauges[("gauges/worker-i.parquet<br/>run, worker, ts, name, value")]
+        summary["summary.json<br/>totals, percentiles, SLA verdict"]
+    end
+
+    workers["workers"] -->|"every interval"| metrics
+    workers --> gauges
+    fin["finalize job"] -->|"add histograms (exact)"| summary
+    metrics --> fin
+
+    subgraph use["Using the results"]
+        dash["Dashboard<br/>run detail, compare, sweeps"]
+        sql["SQL over all runs<br/>LabukDB, DuckDB, Spark"]
+    end
+    summary --> dash
+    meta --> dash
+    metrics --> dash
+    metrics & gauges & meta --> sql
+    sql -->|"regressions, curves,<br/>throughput vs concurrency"| dash

@@ -1,0 +1,53 @@
+%% 1. System context: who uses Labuk DataBench, what runs where, what it measures
+flowchart LR
+    eng(["Data / platform engineer"])
+    ci(["CI pipeline<br/>regression benchmarks"])
+
+    subgraph ways["Ways in"]
+        cli["databench CLI<br/>validate | run | submit | compare"]
+        ui["Dashboard<br/>workloads, runs, live view,<br/>compare, sweeps"]
+    end
+
+    subgraph k8s["Kubernetes cluster"]
+        direction TB
+        subgraph ns["namespace: databench"]
+            op["databench-operator<br/>Benchmark resource"]
+            prep["prepare job<br/>datasets, topics, tables"]
+            workers["workers x N<br/>engine + adapters<br/>live metrics"]
+            fin["finalize job<br/>summary, SLAs"]
+        end
+        subgraph sut["Systems under test"]
+            kafka[("Kafka<br/>(Strimzi)")]
+            jobs["Flink / Spark jobs<br/>(their own operators)"]
+            flight["Arrow Flight servers<br/>e.g. LabukDB"]
+            ai["LLM inference,<br/>vector databases (phase 6)"]
+        end
+        minio[("MinIO / S3<br/>datasets · Iceberg tables · results")]
+        prom["Prometheus / Grafana<br/>(optional)"]
+    end
+    qe["Any SQL engine<br/>LabukDB, DuckDB, Spark ...<br/>queries over results"]
+
+    eng --> ui
+    eng --> cli
+    ci --> cli
+    ui -->|"create / list / delete"| op
+    cli -->|"Benchmark resource"| op
+    cli -.->|"local mode: processes"| workers
+    op -->|"creates Jobs"| prep & workers & fin
+    prep -->|"generate datasets"| minio
+    prep -->|"create topics"| kafka
+    workers -->|"produce / consume"| kafka
+    workers -->|"start / observe jobs"| jobs
+    workers -->|"queries, DoGet / DoPut"| flight
+    workers -->|"PUT / GET / LIST"| minio
+    workers -->|"inference, search"| ai
+    jobs -->|"read"| kafka
+    jobs -->|"write Iceberg"| minio
+    flight -->|"read tables"| minio
+    workers -->|"metrics per interval (Parquet)"| minio
+    fin -->|"summary"| minio
+    ui -->|"live metrics"| workers
+    ui -->|"results, comparisons"| minio
+    prom -.->|"scrape"| workers
+    fin -.->|"pull system-under-test metrics (phase 3)"| prom
+    qe -.->|"SQL"| minio

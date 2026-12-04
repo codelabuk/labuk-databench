@@ -1,0 +1,42 @@
+%% 2. Modules of the repository and how they depend on each other
+flowchart TB
+    subgraph repo["labuk-databench repository"]
+        direction TB
+        subgraph core["databench-core - Java 21"]
+            c_workload["workload<br/>YAML loader, placeholders,<br/>validation, per-worker split"]
+            c_engine["engine<br/>open / closed loop scheduler,<br/>phases, virtual threads"]
+            c_metrics["metrics<br/>HdrHistogram recorder,<br/>counters, gauges, self-monitor"]
+            c_results["results<br/>Parquet writer, run.json,<br/>merge + summary, SLAs"]
+            c_spi["spi<br/>Adapter, Operation,<br/>GaugeSource, Result"]
+        end
+        datagen["databench-datagen - Scala 3<br/>seeded generators -> Parquet / Iceberg / Delta"]
+        subgraph adapters["adapters, one module each - Java 21"]
+            a_flight["adapter-flight<br/>phase 1"]
+            a_kafka["adapter-kafka<br/>phase 4"]
+            a_s3["adapter-s3<br/>phase 4"]
+            a_pipe["adapter-pipeline<br/>Flink, Spark, freshness probe<br/>phase 5"]
+            a_ai["adapter-llm, adapter-vector<br/>phase 6"]
+            a_more["adapter-jdbc, adapter-grpc<br/>later"]
+        end
+        cli["databench-cli - Scala 3<br/>validate, run (local), submit,<br/>status, compare"]
+        operator["databench-operator - Java 21<br/>Benchmark CRD, reconciler, Jobs"]
+        dash["databench-dashboard<br/>FastAPI + React"]
+        analysis["databench-analysis - Scala 3<br/>compare, sweeps, regressions"]
+        charts["Helm charts<br/>operator, dashboard"]
+    end
+
+    libs["Libraries: Arrow / Flight, kafka-clients,<br/>Iceberg, Parquet, HdrHistogram,<br/>Java Operator SDK, fabric8"]
+
+    c_engine --> c_workload & c_metrics & c_spi
+    c_results --> c_metrics
+    a_flight & a_kafka & a_s3 & a_pipe & a_ai & a_more -.->|"implement"| c_spi
+    a_pipe --> a_kafka
+    cli --> c_engine & c_results & datagen
+    cli -.->|"adapters on the classpath"| adapters
+    operator -.->|"pods run the worker image (cli)"| cli
+    analysis --> c_results
+    cli --> analysis
+    dash -.->|"reads"| c_results
+    dash -.->|"Benchmark resources"| operator
+    core & datagen & adapters --> libs
+    charts -.-> operator & dash

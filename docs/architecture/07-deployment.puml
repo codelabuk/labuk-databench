@@ -1,0 +1,62 @@
+@startuml 07-deployment
+!include _theme.iuml
+title Labuk DataBench - deployment on one Kubernetes cluster
+
+node "Build (developer / CI)" <<build>> {
+  artifact "mvn install\ncore, adapters, cli, operator, CRD" as mvn <<build>>
+  artifact "databench-worker image\n(cli + adapters)" as img_w <<build>>
+  artifact "databench-operator image" as img_o <<build>>
+  artifact "databench-dashboard image" as img_d <<build>>
+}
+database "Container registry" as reg <<build>>
+artifact "helm: databench-operator,\ndatabench-dashboard" as helm <<build>>
+
+node "Kubernetes cluster" <<cluster>> {
+  package "namespace: databench" <<ns>> {
+    component "Deployment databench-operator\n+ CRD Benchmark, RBAC, Lease" as op <<ctrl>>
+    component "Deployment databench-dashboard\n+ Service, Ingress" as dash <<ctrl>>
+    component "Jobs per Benchmark\nvalidate, prepare, workers, finalize" as runs <<run>>
+  }
+  package "namespace: kafka" <<sut>> {
+    component "Strimzi operator\n+ Kafka cluster" as strimzi <<sut>>
+  }
+  package "namespace: flink / spark" <<sut>> {
+    component "Flink operator\nFlinkDeployments" as flinkop <<sut>>
+    component "Spark operator\nSparkApplications" as sparkop <<sut>>
+  }
+  package "namespace: labukdb" <<sut>> {
+    component "LabukDB Flight server" as labuk <<sut>>
+  }
+  package "namespace: minio" <<store>> {
+    database "MinIO\nbench-data, bench-results, lakehouse" as minio <<store>>
+  }
+}
+
+mvn -[#5B6B7F]-> img_w
+mvn -[#5B6B7F]-> img_o
+img_w -[#5B6B7F,bold]-> reg
+img_o -[#5B6B7F,bold]-> reg
+img_d -[#5B6B7F,bold]-> reg
+helm -[#5B6B7F,dashed]-> op : installs
+helm -[#5B6B7F,dashed]-> dash : installs
+reg -[#5B6B7F,dashed]-> runs : pull
+op -[#2F6FD6]-> runs : creates Jobs
+runs -[#C0392B,bold]-> strimzi : load
+runs -[#C0392B,bold]-> labuk : load
+runs -[#C0392B]-> minio : load (S3)
+runs -[#2F6FD6]-> flinkop : start / observe
+runs -[#2F6FD6]-> sparkop : start / observe
+runs -[#D98E04]-> minio : results
+dash -[#D98E04]-> minio : reads results
+flinkop -[#5B6B7F]-> minio : jobs write Iceberg
+labuk -[#5B6B7F]-> minio : reads tables
+
+legend right
+  <b>Colour key</b>
+  |<#EEF1F5> build |<#5B6B7F><color:#FFFFFF> build, install, data flow </color>|
+  |<#E3EEFF> DataBench control plane |<#2F6FD6><color:#FFFFFF> control </color>|
+  |<#E3F6E8> benchmark jobs |<#C0392B><color:#FFFFFF> load </color>|
+  |<#FDE7E7> systems under test |<#D98E04><color:#FFFFFF> results </color>|
+  |<#FFF3D9> storage | |
+endlegend
+@enduml

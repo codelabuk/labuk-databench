@@ -1,0 +1,63 @@
+@startuml 04-engine
+!include _theme.iuml
+title Labuk DataBench - inside one worker
+left to right direction
+
+package "Workload (frozen copy)" <<input>> {
+  file "workload.yaml\ntarget, operations + weights,\nload, phases, SLAs" as wl <<input>>
+  file "this worker's share\nindex i of N" as share <<input>>
+}
+
+package "Engine" <<code>> {
+  component "Scheduler\nopen loop: intended start times at the rate\nclosed loop: C clients" as sched <<code>>
+  component "Operation mix\nweighted choice" as mix <<code>>
+  component "Virtual threads\none per in-flight operation" as vt <<code>>
+}
+
+package "Adapter (Kafka, Flight, S3 ...)" <<sut>> {
+  component "prepare(spec)" as prep <<sut>>
+  component "execute(ctx)\n-> ok, rows, bytes, messages, tokens" as exec <<sut>>
+  component "ctx.mark(first batch / first token)" as marks <<sut>>
+  component "GaugeSource\nlag, queue depth" as gauges <<obs>>
+}
+
+package "Recorder" <<run>> {
+  component "latency = end - intended start\n(coordinated omission handled)" as lat <<obs>>
+  component "HdrHistogram per operation\n+ per mark" as hist <<obs>>
+  component "counters: ops, errors,\nrows, bytes, messages, tokens" as cnt <<obs>>
+  component "interval roller (1 s)" as roll <<run>>
+  component "self-monitor\nCPU, GC, backlog -> saturation flag" as self <<obs>>
+}
+
+database "metrics/worker-i.parquet\ngauges/worker-i.parquet" as outp <<store>>
+component "live metrics endpoint\ndashboard, Prometheus" as live <<obs>>
+database "System under test" as sut <<sut>>
+
+wl -[#B59F3B]-> sched
+share -[#B59F3B]-> sched
+wl -[#B59F3B]-> prep
+sched -[#6B4FBB]-> mix
+mix -[#6B4FBB]-> vt
+vt -[#6B4FBB]-> exec
+exec -[#C0392B,bold]-> sut
+exec -[#17A2B8]-> marks
+exec -[#17A2B8]-> lat
+exec -[#17A2B8]-> cnt
+lat -[#17A2B8]-> hist
+marks -[#17A2B8]-> hist
+hist -[#17A2B8]-> roll
+cnt -[#17A2B8]-> roll
+gauges -[#17A2B8]-> roll
+self -[#17A2B8]-> roll
+roll -[#D98E04,bold]-> outp
+roll -[#17A2B8,dashed]-> live
+
+legend right
+  <b>Flow</b>
+  |<#FFFBEA> 1. workload, this worker's share |
+  |<#EFE8FB> 2. engine schedules operations |
+  |<#FDE7E7> 3. adapter talks to the system |
+  |<#E0F5F7> 4. recorder measures |
+  |<#FFF3D9> 5. results per interval |
+endlegend
+@enduml
