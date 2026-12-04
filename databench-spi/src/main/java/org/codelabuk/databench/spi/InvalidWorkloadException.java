@@ -13,6 +13,16 @@ public class InvalidWorkloadException extends RuntimeException {
         this.path = path;
     }
 
+    private InvalidWorkloadException(String path, String fullMessage, Throwable cause) {
+        super(fullMessage, cause);
+        this.path = path;
+    }
+
+    /** The same mistake with the workload file in front: {@code scan.yaml: operations[1].fetch: ...}. */
+    public InvalidWorkloadException inFile(String source) {
+        return new InvalidWorkloadException(path, source + ": " + getMessage(), this);
+    }
+
     /** Where in the workload, e.g. {@code operations[1].fetch}. */
     public String path() {
         return path;
